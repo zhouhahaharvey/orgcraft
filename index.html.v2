@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OrgCraft - 组织架构分析平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <style>
+        .step-item { display: flex; flex-direction: column; align-items: center; }
+        .step-number { width: 32px; height: 32px; border-radius: 50%; background: #e5e7eb; display: flex; align-items: center; justify-content: center; font-weight: 600; transition: all 0.3s; }
+        .step-item.active .step-number { background: #2563eb; color: white; }
+        .step-item.completed .step-number { background: #10b981; color: white; }
+        .step-line { flex: 1; height: 2px; background: #e5e7eb; margin: 0 16px; margin-bottom: 20px; }
+        .upload-area { border: 2px dashed #d1d5db; border-radius: 12px; padding: 48px; text-align: center; transition: all 0.3s; cursor: pointer; }
+        .upload-area:hover { border-color: #2563eb; background: #eff6ff; }
+        .upload-area.dragover { border-color: #2563eb; background: #dbeafe; }
+        .org-tree { font-size: 14px; }
+        .org-node { display: flex; align-items: flex-start; padding: 10px; border-radius: 8px; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; background: white; margin-bottom: 2px; }
+        .org-node:hover { background: #f3f4f6; }
+        .org-node.selected { background: #eff6ff; border-color: #2563eb; }
+        .org-node-content { flex: 1; margin-left: 8px; min-width: 0; }
+        .org-node-children { margin-left: 24px; padding-left: 12px; border-left: 2px solid #e5e7eb; }
+        .org-toggle { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #9ca3af; flex-shrink: 0; margin-top: 2px; }
+        .org-employees { margin-left: 24px; padding: 6px; background: #f9fafb; border-radius: 6px; }
+        .org-employee-item { display: flex; align-items: center; padding: 4px 10px; margin: 2px 0; border-radius: 4px; }
+        .org-employee-item:hover { background: #e5e7eb; }
+        .external-badge { display: inline-flex; padding: 1px 4px; background: #e9d5ff; color: #7c3aed; border-radius: 4px; font-size: 10px; margin-left: 4px; }
+        .chart-container { position: relative; height: 200px; }
+        .chart-container.pyramid { height: 280px; }
+        .kpi-card { cursor: pointer; transition: all 0.2s; }
+        .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); }
+        .drill-down-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: none; align-items: center; justify-content: center; }
+        .drill-down-modal.active { display: flex; }
+        .drill-down-content { background: white; border-radius: 16px; width: 90%; max-width: 1000px; max-height: 80vh; overflow: hidden; display: flex; flex-direction: column; }
+        .filter-section { background: white; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+        .filter-group { display: flex; flex-direction: column; gap: 4px; }
+        .filter-group-title { font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 4px; }
+        .filter-tree { max-height: 200px; overflow-y: auto; font-size: 12px; }
+        .filter-options { max-height: 150px; overflow-y: auto; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 2px; }
+        .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        
+        /* 组织架构编辑器样式 */
+        .org-editor { padding: 16px; }
+        .org-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: #f9fafb; border-radius: 8px; margin-bottom: 16px; }
+        .toolbar-left, .toolbar-right { display: flex; gap: 8px; align-items: center; }
+        .org-groups { display: flex; flex-direction: column; gap: 16px; }
+        .org-group { background: white; border-radius: 12px; border: 1px solid #e5e7eb; overflow: hidden; }
+        .group-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #f9fafb; cursor: pointer; }
+        .group-info { display: flex; align-items: center; gap: 8px; flex: 1; }
+        .group-name { font-weight: 600; font-size: 14px; }
+        .group-count { font-size: 12px; color: #6b7280; background: #e5e7eb; padding: 2px 8px; border-radius: 12px; }
+        .group-manager { font-size: 12px; color: #6b7280; margin-left: 8px; }
+        .group-content { padding: 12px; min-height: 80px; }
+        .group-content.drag-over { background: #eff6ff; border: 2px dashed #2563eb; }
+        .employee-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+        .employee-card { background: white; border: 2px solid #e5e7eb; border-radius: 10px; padding: 12px; cursor: pointer; transition: all 0.2s; position: relative; min-height: 70px; height: auto; }
+        .employee-card:hover { border-color: #2563eb; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15); }
+        .employee-card.selected { border-color: #2563eb; background: #eff6ff; }
+        .employee-card.dragging { opacity: 0.5; }
+        .card-avatar { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #2563eb, #4f46e5); color: white; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 16px; margin-bottom: 8px; }
+        .card-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+        .card-meta { font-size: 11px; color: #6b7280; margin-bottom: 6px; }
+        .card-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+        .tag { font-size: 10px; padding: 2px 6px; background: #f3f4f6; border-radius: 4px; color: #374151; }
+        .card-checkbox { position: absolute; top: 8px; right: 8px; }
+        .btn { padding: 6px 12px; border-radius: 6px; border: 1px solid #d1d5db; background: white; cursor: pointer; font-size: 13px; transition: all 0.2s; }
+        .btn:hover { background: #f3f4f6; }
+        .btn.active { background: #2563eb; color: white; border-color: #2563eb; }
+        .btn-primary { background: #2563eb; color: white; border-color: #2563eb; }
+        .btn-primary:hover { background: #1d4ed8; }
+        .btn-sm { padding: 4px 8px; font-size: 12px; }
+        .select { padding: 6px 12px; border-radius: 6px; border: 1px solid #d1d5db; font-size: 13px; }
+        .input { padding: 8px 12px; border-radius: 6px; border: 1px solid #d1d5db; font-size: 14px; width: 100%; }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+        .modal-content { background: white; border-radius: 12px; padding: 24px; min-width: 400px; max-width: 90vw; max-height: 90vh; overflow: auto; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 4px; color: #374151; }
+        
+        /* 点选式筛选器样式 */
+        .filter-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            margin: 3px;
+            border-radius: 16px;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid #e5e7eb;
+            background: white;
+            color: #374151;
+        }
+        .filter-chip:hover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+        .filter-chip.selected {
+            background: #2563eb;
+            color: white;
+            border-color: #2563eb;
+        }
+        .filter-chip.dimmed {
+            opacity: 0.4;
+        }
+        .filter-chip-count {
+            font-size: 10px;
+            padding: 1px 5px;
+            border-radius: 10px;
+            background: #f3f4f6;
+            color: #6b7280;
+        }
+        .filter-chip.selected .filter-chip-count {
+            background: rgba(255,255,255,0.2);
+            color: white;
+        }
+        /* 职级筛选器颜色 */
+        .filter-chip-level.high { border-left: 3px solid #ef4444; }
+        .filter-chip-level.mid { border-left: 3px solid #f59e0b; }
+        .filter-chip-level.low { border-left: 3px solid #22c55e; }
+        .context-menu { background: white; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 6px 0; min-width: 160px; }
+        .menu-item { padding: 8px 16px; cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+        .menu-item:hover { background: #f3f4f6; }
+        .menu-item-danger { color: #dc2626; }
+        .menu-item-danger:hover { background: #fee2e2; }
+        .menu-divider { height: 1px; background: #e5e7eb; margin: 6px 0; }
+        .toast { position: fixed; bottom: 24px; right: 24px; background: #10b981; color: white; padding: 12px 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); animation: slideIn 0.3s ease; z-index: 9999; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        /* 全屏样式 */
+        #org-chart-section.is-fullscreen {
+            background: white;
+            padding: 20px;
+        }
+        #org-chart-section.is-fullscreen #org-editor-container {
+            max-height: calc(100vh - 100px) !important;
+        }
+        
+        /* 组织架构编辑器容器 - 固定大小，内部缩放 */
+        #org-editor-container {
+            overflow: auto;
+            background: #f8fafc;
+        }
+        .org-editor {
+            transform-origin: top left;
+            min-height: 100%;
+            padding: 16px;
+        }
+        
+        /* 组织编辑器新样式 - 树形层级 */
+        .org-tree-view { padding: 8px; }
+        .org-tree-node { margin-bottom: 4px; }
+        .org-node-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .org-node-header:hover {
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+        }
+        .org-node-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+        }
+        .expand-btn {
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            color: #64748b;
+            border-radius: 4px;
+        }
+        .expand-btn:hover { background: #e2e8f0; }
+        .expand-btn-placeholder { width: 24px; }
+        .dept-badge {
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .dept-name {
+            font-weight: 600;
+            font-size: 14px;
+            color: #1e293b;
+        }
+        /* 人数统计 - 更区分 */
+        .emp-count-box {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+        }
+        .emp-count-direct {
+            background: #2563eb;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-weight: 600;
+        }
+        .emp-count-total {
+            color: #6b7280;
+            font-weight: 500;
+        }
+        .dept-manager {
+            font-size: 12px;
+            color: #64748b;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-left: 8px;
+        }
+        
+        /* 职级分布简讯 */
+        .level-distribution {
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .level-tag {
+            background: #f3f4f6;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: 500;
+        }
+        .level-num {
+            margin-left: 2px;
+        }
+        
+        /* 管理幅度标识 */
+        .span-badge {
+            font-size: 10px;
+            color: #059669;
+            background: #d1fae5;
+            padding: 1px 6px;
+            border-radius: 10px;
+            font-weight: 500;
+        }
+        .org-node-actions { display: flex; gap: 4px; }
+        .btn-icon {
+            width: 28px;
+            height: 28px;
+            border: none;
+            background: transparent;
+            cursor: pointer;
+            border-radius: 4px;
+            color: #64748b;
+        }
+        .btn-icon:hover { background: #e2e8f0; color: #2563eb; }
+        .btn-icon.btn-delete:hover { background: #fee2e2; color: #dc2626; }
+        .org-node-content {
+            padding: 12px 0 12px 32px;
+            border-left: 2px solid #e2e8f0;
+            margin-left: 12px;
+        }
+        .org-node-content.drag-over {
+            background: #eff6ff;
+            border: 2px dashed #2563eb;
+            border-radius: 8px;
+        }
+        .empty-dept {
+            padding: 20px;
+            text-align: center;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+        
+        /* 人员卡片优化 - 紧凑两行布局 */
+        .employee-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 8px;
+        }
+        .employee-card {
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+            overflow: visible;
+            min-height: 54px;
+            height: auto;
+            display: flex;
+            align-items: flex-start;
+        }
+        .employee-card:hover {
+            border-color: #2563eb;
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.1);
+        }
+        .employee-card.selected {
+            border-color: #2563eb;
+            background: #eff6ff;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+        }
+        .employee-card.dragging {
+            opacity: 0.5;
+        }
+        
+        /* 职级颜色条 */
+        .level-bar {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 3px;
+        }
+        
+        .card-body {
+            padding-left: 6px;
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .card-name-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-bottom: 2px;
+            overflow: hidden;
+        }
+        .card-name {
+            font-weight: 600;
+            font-size: 13px;
+            color: #1e293b;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 1;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .card-level {
+            font-size: 9px;
+            padding: 1px 4px;
+            border-radius: 2px;
+            font-weight: 500;
+            flex-shrink: 0;
+        }
+        .card-second-line {
+            font-size: 11px;
+        }
+        
+        /* 卡片信息行 */
+        .card-info-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            line-height: 1.3;
+        }
+        .card-info-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            color: #64748b;
+            white-space: normal;
+            word-wrap: break-word;
+            line-height: 1.4;
+            margin-top: 4px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        /* 员工类型标签 */
+        .emp-type-tag {
+            font-size: 10px;
+            padding: 1px 4px;
+            border-radius: 3px;
+            font-weight: 500;
+        }
+        .emp-type-tag.type-正式 { background: #dbeafe; color: #1d4ed8; }
+        .emp-type-tag.type-试用 { background: #fef3c7; color: #d97706; }
+        .emp-type-tag.type-实习生 { background: #e0e7ff; color: #6366f1; }
+        .emp-type-tag.type-外包 { background: #f3f4f6; color: #6b7280; }
+        
+        /* 字段选择器 */
+        .field-selector {
+            position: relative;
+        }
+        .field-panel {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            margin-top: 4px;
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            padding: 8px 0;
+            min-width: 120px;
+            z-index: 100;
+        }
+        .field-options {
+            display: flex;
+            flex-direction: column;
+        }
+        .field-option {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 13px;
+            color: #374151;
+        }
+        .field-option:hover {
+            background: #f3f4f6;
+        }
+        .field-option input {
+            cursor: pointer;
+        }
+        
+        .card-meta {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
+        }
+        .meta-tag {
+            font-size: 10px;
+            padding: 2px 6px;
+            background: #f1f5f9;
+            border-radius: 4px;
+            color: #64748b;
+        }
+        .meta-tag.manager {
+            background: #fef3c7;
+            color: #d97706;
+        }
+        .card-org-path {
+            font-size: 11px;
+            color: #94a3b8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .card-checkbox {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+        }
+        
+        /* 下属标识 */
+        .meta-tag.subordinate-tag {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+        
+        /* 管理者卡片特殊样式 */
+        .employee-card.is-manager {
+            border-color: #fbbf24;
+            background: linear-gradient(135deg, #fffbeb 0%, #ffffff 100%);
+        }
+        .manager-indicator {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            width: 24px;
+            height: 24px;
+            background: #fbbf24;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #92400e;
+            font-size: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        /* 汇报关系分组 */
+        .reporting-group {
+            margin-bottom: 16px;
+            background: #f8fafc;
+            border-radius: 12px;
+            padding: 12px;
+            border: 1px solid #e2e8f0;
+        }
+        .manager-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            padding-bottom: 12px;
+            border-bottom: 2px solid #e2e8f0;
+        }
+        .manager-row .employee-card {
+            border-width: 2px;
+        }
+        .subordinate-count {
+            font-size: 12px;
+            color: #64748b;
+            background: #f1f5f9;
+            padding: 4px 10px;
+            border-radius: 20px;
+        }
+        .subordinates {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 8px;
+            padding-left: 20px;
+            position: relative;
+        }
+        .subordinates::before {
+            content: '';
+            position: absolute;
+            left: 8px;
+            top: -12px;
+            bottom: 0;
+            width: 2px;
+            background: #e2e8f0;
+        }
+        .direct-employees {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 8px;
+        }
+        
+        /* 汇报人显示 */
+        .card-manager {
+            font-size: 11px;
+            color: #64748b;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        /* 缩放控制 */
+        .zoom-control {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: white;
+            padding: 4px 8px;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+        }
+        .zoom-level {
+            font-size: 13px;
+            font-weight: 500;
+            color: #374151;
+            min-width: 45px;
+            text-align: center;
+        }
+        
+        /* 工具栏 */
+        .org-toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 16px;
+            background: #f8fafc;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            border: 1px solid #e2e8f0;
+        }
+        .toolbar-left, .toolbar-right {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        
+        /* 按钮 */
+        .btn {
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px solid #d1d5db;
+            background: white;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn:hover { background: #f3f4f6; }
+        .btn.active {
+            background: #2563eb;
+            color: white;
+            border-color: #2563eb;
+        }
+        .btn-primary {
+            background: #2563eb;
+            color: white;
+            border-color: #2563eb;
+        }
+        .btn-primary:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <header class="bg-white shadow-sm sticky top-0 z-40">
+        <div class="max-w-full mx-auto px-6 py-3 flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center text-white font-bold text-lg">O</div>
+                <h1 class="text-xl font-bold text-gray-800">OrgCraft <span class="text-gray-400 font-normal">| 组织架构分析平台</span></h1>
+            </div>
+            <div class="flex gap-2" id="header-actions" style="display: none;">
+                <button onclick="app.resetFilters()" class="px-4 py-2 text-gray-600 hover:text-gray-800"><i class="fas fa-filter mr-2"></i>重置筛选</button>
+                <button onclick="app.exportData()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"><i class="fas fa-download mr-2"></i>导出数据</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 页面1: 欢迎页 -->
+    <div id="welcome-page" class="max-w-6xl mx-auto px-6 py-12">
+        <div class="text-center py-16">
+            <h2 class="text-4xl font-bold text-gray-800 mb-6">智能组织架构分析平台</h2>
+            <p class="text-xl text-gray-600 mb-12">导入组织架构表和员工花名册，一键生成分析报告</p>
+            <div class="flex justify-center gap-8 mb-12">
+                <div class="flex flex-col items-center p-6 bg-white rounded-xl shadow-sm w-48">
+                    <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 mb-3"><i class="fas fa-sitemap text-xl"></i></div>
+                    <div class="font-semibold">组织架构图</div>
+                    <div class="text-sm text-gray-500 mt-1">可视化展示层级关系</div>
+                </div>
+                <div class="flex flex-col items-center p-6 bg-white rounded-xl shadow-sm w-48">
+                    <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center text-green-600 mb-3"><i class="fas fa-users text-xl"></i></div>
+                    <div class="font-semibold">人员盘点分析</div>
+                    <div class="text-sm text-gray-500 mt-1">多维度数据分析</div>
+                </div>
+                <div class="flex flex-col items-center p-6 bg-white rounded-xl shadow-sm w-48">
+                    <div class="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center text-purple-600 mb-3"><i class="fas fa-exclamation-triangle text-xl"></i></div>
+                    <div class="font-semibold">异常检测</div>
+                    <div class="text-sm text-gray-500 mt-1">智能识别数据问题</div>
+                </div>
+            </div>
+            <button onclick="app.showImportPage()" class="px-8 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-lg font-semibold rounded-xl hover:shadow-lg transition-all">
+                <i class="fas fa-upload mr-2"></i>开始导入数据
+            </button>
+        </div>
+    </div>
+
+    <!-- 页面2: 导入页 -->
+    <div id="import-page" class="max-w-5xl mx-auto px-6 py-8" style="display: none;">
+        <div class="flex items-center mb-12">
+            <div class="step-item active" id="step-indicator-1"><div class="step-number">1</div><div class="text-sm mt-2">上传架构表</div></div>
+            <div class="step-line"></div>
+            <div class="step-item" id="step-indicator-2"><div class="step-number">2</div><div class="text-sm mt-2">上传花名册</div></div>
+            <div class="step-line"></div>
+            <div class="step-item" id="step-indicator-3"><div class="step-number">3</div><div class="text-sm mt-2">数据质检</div></div>
+            <div class="step-line"></div>
+            <div class="step-item" id="step-indicator-4"><div class="step-number">4</div><div class="text-sm mt-2">完成</div></div>
+        </div>
+
+        <div id="step-1" class="step-content">
+            <div class="bg-white rounded-xl shadow-sm p-8">
+                <h3 class="text-xl font-bold mb-2">上传组织架构表</h3>
+                <p class="text-gray-500 mb-6">支持 .xlsx, .xls 格式，需包含部门层级和负责人信息</p>
+                <div class="upload-area" id="org-upload-area" onclick="document.getElementById('org-file-input').click()">
+                    <input type="file" id="org-file-input" accept=".xlsx,.xls" style="display: none;">
+                    <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <i class="fas fa-building text-2xl text-blue-600"></i>
+                    </div>
+                    <div class="text-lg font-medium text-gray-700 mb-2">点击或拖拽上传组织架构表</div>
+                    <div class="text-sm text-gray-400">识别到 <span id="org-node-count" class="font-semibold text-blue-600">0</span> 个组织节点</div>
+                </div>
+                <div class="mt-6 p-4 bg-blue-50 rounded-lg">
+                    <div class="font-medium text-blue-800 mb-2"><i class="fas fa-info-circle mr-2"></i>预期字段</div>
+                    <div class="text-sm text-blue-600">板块、事业部、二级部门、三级部门、四级部门、Manager工号/Manager姓名</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="step-2" class="step-content" style="display: none;">
+            <div class="bg-white rounded-xl shadow-sm p-8">
+                <h3 class="text-xl font-bold mb-2">上传员工花名册</h3>
+                <p class="text-gray-500 mb-6">支持 .xlsx, .xls 格式，包含员工信息和汇报关系</p>
+                <div class="upload-area" id="emp-upload-area" onclick="document.getElementById('emp-file-input').click()">
+                    <input type="file" id="emp-file-input" accept=".xlsx,.xls" style="display: none;">
+                    <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <i class="fas fa-users text-2xl text-green-600"></i>
+                    </div>
+                    <div class="text-lg font-medium text-gray-700 mb-2">点击或拖拽上传员工花名册</div>
+                </div>
+                <div class="mt-6 p-4 bg-green-50 rounded-lg">
+                    <div class="font-medium text-green-800 mb-2"><i class="fas fa-info-circle mr-2"></i>预期字段</div>
+                    <div class="text-sm text-green-600">工号、姓名、板块、事业部、二级部门、三级部门、四级部门、职级、汇报人、入本公司时间、司龄、年龄、性别等</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="step-3" class="step-content" style="display: none;">
+            <div class="bg-white rounded-xl shadow-sm p-8">
+                <h3 class="text-xl font-bold mb-6">数据质量检查</h3>
+                <div id="data-quality-report" class="space-y-4 mb-8"></div>
+                <div class="flex justify-between items-center pt-6 border-t">
+                    <div class="text-gray-600">
+                        <div>组织节点: <span id="final-org-count" class="font-semibold">0</span></div>
+                        <div>员工人数: <span id="final-emp-count" class="font-semibold">0</span></div>
+                    </div>
+                    <div class="flex gap-3">
+                        <button onclick="app.goToStep(2)" class="px-6 py-2 border rounded-lg hover:bg-gray-50">返回修改</button>
+                        <button onclick="app.showDashboard()" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                            <i class="fas fa-chart-bar mr-2"></i>查看分析
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 页面3: Dashboard -->
+    <div id="dashboard-page" class="max-w-full mx-auto px-6 py-4" style="display: none;">
+        <!-- 顶部筛选栏 -->
+        <!-- 筛选区 - 一行紧凑设计 -->
+        <div class="bg-white rounded-lg shadow-sm p-3 mb-3" id="filter-bar">
+            <div class="flex items-center gap-3">
+                <!-- 搜索框 -->
+                <div class="relative flex-shrink-0">
+                    <i class="fas fa-search absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                    <input type="text" id="filter-search" placeholder="搜索姓名/工号..." 
+                           class="pl-8 pr-3 py-1.5 text-sm border rounded-md w-40 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                
+                <div class="w-px h-6 bg-gray-200 flex-shrink-0"></div>
+                
+                <!-- 已选筛选标签 -->
+                <div class="flex-1 flex flex-wrap items-center gap-2 min-w-0 overflow-hidden" id="filter-selected-tags">
+                    <!-- 动态显示已选中的筛选 -->
+                </div>
+                
+                <!-- 筛选按钮组 -->
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button onclick="app.toggleFilterDrawer('dept')" class="px-3 py-1.5 text-xs font-medium rounded border hover:bg-gray-50 flex items-center gap-1">
+                        <i class="fas fa-building text-blue-500"></i>
+                        <span>部门</span>
+                        <span id="badge-dept" class="hidden bg-blue-500 text-white text-[10px] px-1.5 rounded-full ml-1">0</span>
+                    </button>
+                    <button onclick="app.toggleFilterDrawer('type')" class="px-3 py-1.5 text-xs font-medium rounded border hover:bg-gray-50 flex items-center gap-1">
+                        <i class="fas fa-user-tag text-green-500"></i>
+                        <span>类型</span>
+                        <span id="badge-type" class="hidden bg-green-500 text-white text-[10px] px-1.5 rounded-full ml-1">0</span>
+                    </button>
+                    <button onclick="app.toggleFilterDrawer('level')" class="px-3 py-1.5 text-xs font-medium rounded border hover:bg-gray-50 flex items-center gap-1">
+                        <i class="fas fa-layer-group text-orange-500"></i>
+                        <span>职级</span>
+                        <span id="badge-level" class="hidden bg-orange-500 text-white text-[10px] px-1.5 rounded-full ml-1">0</span>
+                    </button>
+                    <button onclick="app.toggleFilterDrawer('other')" class="px-3 py-1.5 text-xs font-medium rounded border hover:bg-gray-50 flex items-center gap-1">
+                        <i class="fas fa-ellipsis-h text-gray-500"></i>
+                        <span>更多</span>
+                    </button>
+                    <button onclick="app.clearAllFilters()" id="btn-clear-filters" class="hidden px-3 py-1.5 text-xs font-medium rounded border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1">
+                        <i class="fas fa-times"></i>
+                        <span>清除</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 筛选抽屉遮罩 -->
+        <div id="filter-drawer-overlay" class="fixed inset-0 bg-black/20 z-40 hidden" onclick="app.closeFilterDrawer()"></div>
+        
+        <!-- 筛选抽屉 -->
+        <div id="filter-drawer" class="fixed right-0 top-0 bottom-0 w-80 bg-white shadow-2xl z-50 transform translate-x-full transition-transform duration-300 ease-in-out flex flex-col">
+            <div class="flex items-center justify-between p-4 border-b bg-gray-50">
+                <h3 class="font-bold text-gray-800" id="filter-drawer-title">筛选</h3>
+                <button onclick="app.closeFilterDrawer()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-500">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4" id="filter-drawer-content">
+                <!-- 动态内容 -->
+            </div>
+            <div class="p-4 border-t bg-gray-50 flex gap-2">
+                <button onclick="app.clearCurrentFilter()" class="flex-1 px-4 py-2 text-sm border rounded hover:bg-gray-100">重置</button>
+                <button onclick="app.closeFilterDrawer()" class="flex-1 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">完成</button>
+            </div>
+        </div>
+
+        <!-- 状态栏 -->
+        <div class="flex justify-between items-center mb-4 px-1">
+            <div class="flex gap-6 text-sm">
+                <span>组织节点: <strong id="stat-org-nodes">0</strong></span>
+                <span>在册人数: <strong id="stat-employees">0</strong></span>
+                <span>管理层级: <strong id="stat-levels">0</strong></span>
+            </div>
+        </div>
+
+        <!-- KPI 卡片 -->
+        <div class="grid grid-cols-6 gap-3 mb-4">
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('total')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">在册人数</span>
+                    <i class="fas fa-users text-blue-500 text-sm"></i>
+                </div>
+                <div class="text-xl font-bold" id="kpi-total-employees">0</div>
+            </div>
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('span')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">平均管理幅度</span>
+                    <i class="fas fa-sitemap text-green-500 text-sm"></i>
+                </div>
+                <div class="text-xl font-bold" id="kpi-span-control">0</div>
+                <div class="text-xs text-gray-400 mt-1"><span id="kpi-manager-count">0</span>位管理者</div>
+            </div>
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('depth')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">管理层级</span>
+                    <i class="fas fa-layer-group text-purple-500 text-sm"></i>
+                </div>
+                <div class="text-xl font-bold" id="kpi-org-depth">0</div>
+            </div>
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('tenure')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">平均司龄</span>
+                    <i class="fas fa-calendar-alt text-orange-500 text-sm"></i>
+                </div>
+                <div class="text-xl font-bold" id="kpi-avg-tenure">-</div>
+            </div>
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('age')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">平均年龄</span>
+                    <i class="fas fa-birthday-cake text-pink-500 text-sm"></i>
+                </div>
+                <div class="text-xl font-bold" id="kpi-avg-age">-</div>
+            </div>
+            <div class="kpi-card bg-white rounded-xl shadow-sm p-4" onclick="app.drillDown('gender')">
+                <div class="flex justify-between mb-1">
+                    <span class="text-xs text-gray-500">性别分布</span>
+                    <i class="fas fa-venus-mars text-indigo-500 text-sm"></i>
+                </div>
+                <div style="height: 60px; position: relative;">
+                    <canvas id="kpi-gender-chart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表区 -->
+        <div class="grid grid-cols-4 gap-4 mb-4">
+            <div class="bg-white rounded-xl shadow-sm p-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold text-gray-800 text-sm">部门分布</h4>
+                    <div class="flex gap-2">
+                        <button onclick="app.expandChart('dept')" class="text-xs text-gray-500 hover:text-blue-600" title="放大查看"><i class="fas fa-expand"></i></button>
+                        <button onclick="app.drillDown('dept')" class="text-xs text-blue-600">下钻</button>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="chart-dept"></canvas>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold text-gray-800 text-sm">职级分布</h4>
+                    <div class="flex gap-2">
+                        <button onclick="app.expandChart('level')" class="text-xs text-gray-500 hover:text-blue-600" title="放大查看"><i class="fas fa-expand"></i></button>
+                        <button onclick="app.drillDown('level')" class="text-xs text-blue-600">下钻</button>
+                    </div>
+                </div>
+                <div class="chart-container pyramid">
+                    <canvas id="chart-level"></canvas>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold text-gray-800 text-sm">年龄分布</h4>
+                    <button onclick="app.drillDown('ageDist')" class="text-xs text-blue-600">下钻</button>
+                </div>
+                <div class="chart-container">
+                    <canvas id="chart-age"></canvas>
+                </div>
+            </div>
+            <div class="bg-white rounded-xl shadow-sm p-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h4 class="font-semibold text-gray-800 text-sm">司龄分布</h4>
+                    <button onclick="app.drillDown('tenureDist')" class="text-xs text-blue-600">下钻</button>
+                </div>
+                <div class="chart-container">
+                    <canvas id="chart-tenure"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 组织架构编辑器 -->
+        <div class="bg-white rounded-xl shadow-sm p-4" id="org-chart-section">
+            <div class="flex justify-between items-center mb-3">
+                <div>
+                    <h4 class="font-semibold text-gray-800">组织架构编辑器</h4>
+                    <p class="text-xs text-gray-500 mt-1">拖拽卡片调整部门 • 批量选择后批量移动 • 右键点击编辑</p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="OrgEditor.toggleBatchMode()" class="px-3 py-1 text-sm bg-purple-100 text-purple-700 rounded hover:bg-purple-200">
+                        <i class="fas fa-check-square mr-1"></i>批量模式
+                    </button>
+                    <button onclick="app.toggleFullscreen()" class="px-3 py-1 text-sm bg-blue-100 text-blue-700 rounded hover:bg-blue-200">
+                        <i class="fas fa-expand mr-1"></i>全屏
+                    </button>
+                </div>
+            </div>
+            <div id="org-editor-container" class="overflow-auto max-h-[500px] border rounded-lg bg-gray-50"></div>
+        </div>
+    </div>
+
+    <!-- 下钻弹窗 -->
+    <div id="drill-down-modal" class="drill-down-modal">
+        <div class="drill-down-content">
+            <div class="p-5 border-b flex justify-between items-center">
+                <h3 id="drill-title" class="text-lg font-bold">详细数据</h3>
+                <button onclick="app.closeDrillDown()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-5 overflow-auto flex-1">
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 sticky top-0">
+                        <tr id="drill-table-header"></tr>
+                    </thead>
+                    <tbody id="drill-table-body"></tbody>
+                </table>
+            </div>
+            <div class="p-4 border-t bg-gray-50 flex justify-between items-center">
+                <span id="drill-total" class="text-sm text-gray-600"></span>
+                <button onclick="app.exportDrillData()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700">
+                    <i class="fas fa-download mr-2"></i>导出
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 图表放大弹窗 -->
+    <div id="chart-expand-modal" class="fixed inset-0 bg-black/50 z-[3000] hidden items-center justify-center">
+        <div class="bg-white rounded-xl shadow-2xl w-[90vw] h-[80vh] flex flex-col">
+            <div class="p-4 border-b flex justify-between items-center">
+                <h3 id="chart-expand-title" class="text-lg font-bold">图表详情</h3>
+                <button onclick="app.closeExpandChart()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="flex-1 p-6 overflow-hidden flex items-center justify-center">
+                <canvas id="chart-expand-canvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+    <script src="js/org-editor.js"></script>
+</body>
+</html>
